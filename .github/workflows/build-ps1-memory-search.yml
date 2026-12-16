@@ -1,0 +1,68 @@
+name: Build PS1 Memory Search APK
+
+on:
+  push:
+    branches:
+      - feature/ps1-memory-search
+    paths:
+      - 'ps1-memory-search-patch.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Lemuroid and bundled core sources
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Verify and unpack the patch package
+        run: |
+          test -s ps1-memory-search-patch.zip
+          unzip -t ps1-memory-search-patch.zip
+          unzip -q ps1-memory-search-patch.zip
+          test -f memory-search-patch/libretrodroid_extension/apply_libretrodroid_014.py
+          test -f memory-search-patch/lemuroid_ui/apply_lemuroid_ui.py
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build packages
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platforms;android-35" "build-tools;34.0.0" \
+            "cmake;3.22.1" "ndk;26.1.10909125"
+
+      - name: Check out LibretroDroid 0.14.0
+        run: |
+          git clone --depth 1 --branch 0.14.0 --recurse-submodules \
+            https://github.com/Swordfish90/LibretroDroid.git ../LibretroDroid
+
+      - name: Apply the native bridge and Android UI patches
+        run: |
+          python3 memory-search-patch/libretrodroid_extension/apply_libretrodroid_014.py ../LibretroDroid
+          python3 memory-search-patch/lemuroid_ui/apply_lemuroid_ui.py . ../LibretroDroid
+
+      - name: Build free bundled debug APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :lemuroid-app:assembleFreeBundleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lemuroid-ps1-memory-search-debug
+          path: lemuroid-app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
